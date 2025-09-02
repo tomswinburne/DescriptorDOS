@@ -29,7 +29,7 @@ procs_per_worker : 1 # Optimal value is 1 unless memory limited
 verbose : False
 
 # LAMMPS input script
-lammps_input_script: "configuration-files/in.lammps"
+lammps_input_script: "W/in.lammps"
 
 # MUST correspond to compute in LAMMPS script!
 global_descriptor_compute_name : "aveD"

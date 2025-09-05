@@ -2,6 +2,7 @@
 from .BaseWorker import BaseWorker
 from .Displacers import Displacers
 import numpy as np
+import scipy.linalg as spla
 import importlib.util
 import os
 from lammps import lammps, LMP_STYLE_GLOBAL, LMP_TYPE_VECTOR

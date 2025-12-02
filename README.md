@@ -1,5 +1,23 @@
 <img src="https://raw.githubusercontent.com/tomswinburne/DescriptorDOS/refs/heads/main/figures/cover-image.png" width=500></img>
 
+**Preprint:** https://arxiv.org/abs/2502.18191  
+**NeurIPS AI4Mat 2025:** https://openreview.net/pdf?id=KsrByOlLpq
+**Nature Communications:** In press
+
+<details>
+<summary><strong>BibTeX</strong></summary>
+```bibtex
+@article{swinburne2025agnostic,
+  title = {Agnostic calculation of atomic free energies with the descriptor density of states},
+  author = {Swinburne, Thomas D. and Lapointe, Clovis and Marinica, Mihai-Cosmin},
+  journal = {arXiv preprint arXiv:2502.18191},
+  year = {2025},
+  archivePrefix = {arXiv},
+  eprint = {2502.18191},
+  primaryClass = {cond-mat.mtrl-sci}
+}
+</details>
+
 DescriptorDOS is a scheme to return phase free energies as smooth functions of MLIP parameters,
 for uncertainty quantification in forward propagation and inverse fine-tuning in back-propagation.
 

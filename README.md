@@ -1,8 +1,14 @@
 <img src="https://raw.githubusercontent.com/tomswinburne/DescriptorDOS/refs/heads/main/figures/cover-image.png" width=500></img>
 
-**Preprint:** https://arxiv.org/abs/2502.18191  
-**NeurIPS AI4Mat 2025:** https://openreview.net/pdf?id=KsrByOlLpq
-**Nature Communications:** In press
+DescriptorDOS is a scheme to return phase free energies as smooth functions of MLIP parameters,
+for uncertainty quantification in forward propagation and inverse fine-tuning in back-propagation.
+
+- [**arXiv 2025**](https://arxiv.org/abs/2502.18191)
+
+- [**NeurIPS AI4Mat 2025**](https://openreview.net/pdf?id=KsrByOlLpq)
+
+- **Nature Communications:** In press
+
 
 <details>
 <summary><strong>BibTeX</strong></summary>
@@ -17,13 +23,6 @@
   primaryClass = {cond-mat.mtrl-sci}
 }
 </details>
-
-DescriptorDOS is a scheme to return phase free energies as smooth functions of MLIP parameters,
-for uncertainty quantification in forward propagation and inverse fine-tuning in back-propagation.
-
-Details are provided in our paper:<br>
-*Score matching the descriptor density of states for model-agnostic free energy estimation*<br>
-Preprint:[arXiv 2025](https://arxiv.org/abs/2502.18191)<br>
 
 DescriptorDOS is designed for the wide variety of MLIPs that are linear in some set of descriptor features.  
 As we discuss in the paper, whilst this clearly includes ACE/SNAP/qSNAP/POD/MILADY "as-is", multiple

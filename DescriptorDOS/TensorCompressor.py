@@ -1,9 +1,9 @@
 import numpy as np
 import time,os
-
+import scipy.linalg as spla
 from mpi4py import MPI
 
-def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=None,bins=100,bootstrap_ensemble_size=10,threshold_percentile=1.0):
+def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=None,bins=100,bootstrap_ensemble_size=1,threshold_percentile=1.0,reconstruction_error = 1.0e-4):
     """
 		Perform rank-one compression on the given data.
 		This method computes the covariance matrix of the input data, performs
@@ -34,6 +34,10 @@ def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=Non
         threshold_percentile: float, optional
             Percentile threshold for histogram bins, default = 5
 		
+        reconstruction_error: float, optional
+            take all modes up to M such that \sum_i^M\nu_i / \sum_i\nu_i >= 1-reconstruction_error
+            Sparsification strategy
+
 		Returns:
 		--------
 		res : dict
@@ -50,6 +54,7 @@ def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=Non
     
     if AuxillaryField is None:
         Data = UncompressedData
+        n_samples = UncompressedData.shape[0]
     else:
         n_samples = UncompressedData.shape[0]
         assert AuxillaryField.shape[0] == n_samples
@@ -58,24 +63,45 @@ def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=Non
     if CompressedData is None:
 
         """ First time compression """
+        cov = np.cov(Data.T)#bootstrap_cov.mean(0)
+        
         # Compute the covariance matrix via bootstrap
         assert bootstrap_ensemble_size > 0 and isinstance(bootstrap_ensemble_size,int)
-        bootstrap_cov = np.zeros((bootstrap_ensemble_size,Data.shape[1],Data.shape[1]))
-        if bootstrap_ensemble_size==1:
-            bootstrap_cov[0] = np.cov(Data.T)
-        else:
+        
+        
+        if bootstrap_ensemble_size>=1:
+            bootstrap_cov = np.zeros((bootstrap_ensemble_size,Data.shape[1],Data.shape[1]))
             # require at least 10 samples per dimension 
             bag_size = max(Data.shape[1]*10,Data.shape[0]//bootstrap_ensemble_size)
             for e in range(bootstrap_ensemble_size):
                 bootstrap_cov[e] = np.cov(Data[np.random.choice(Data.shape[0],bag_size)].T)
+            cov_err = bootstrap_cov.std(0) * np.sqrt(bootstrap_ensemble_size)
+        else:
+            cov_err = None
+            
+        nu,W = spla.eigh(cov)
         
-        cov = np.cov(Data.T)#bootstrap_cov.mean(0)
-        cov_err = bootstrap_cov.std(0) * np.sqrt(bootstrap_ensemble_size)
-        del bootstrap_cov
-        nu,W = np.linalg.eigh(cov)
+        assert (reconstruction_error>=0 and reconstruction_error<0.1)
         
-        nu_err,W_err = np.linalg.eigh(cov+cov_err)
+        ranking = np.append(0,nu[::-1].cumsum())[:-1] / nu.sum()
+        n_retained_modes = (ranking <= 1.0 - reconstruction_error).sum()
         
+        if n_retained_modes < ranking.size:
+            print(f"RANK COMPRESSION: {ranking.size} -> {n_retained_modes}")
+        else:
+            print(f"NO RANK COMPRESSION: {ranking.size} -> {n_retained_modes}")
+        
+        nu = nu[-n_retained_modes:]
+        W = W[:,-n_retained_modes:] 
+
+        if cov_err is None:
+            nu_err = nu.copy() / np.sqrt(n_samples)
+            W_err = W.copy() / np.sqrt(n_samples)
+        else:
+            nu_err,W_err = spla.eigh(cov+cov_err)
+            nu_err = nu_err[:n_retained_modes]
+            W_err = W_err[:,:n_retained_modes]
+            
         
         mu = Data.mean(0)
         D_t = (Data-mu[np.newaxis,:])@W # should be ~independent columns
@@ -93,12 +119,13 @@ def TensorCompressor(UncompressedData,N=1,CompressedData=None,AuxillaryField=Non
             cb = np.histogram(d,bins=np.linspace(low_thresh,high_thresh,bins))
             hist_counts += [cb[0]]
             hist_bins += [cb[1]]
+        
         res = {'cov_eval':nu, 'cov_evec':W,'cov_evec_err':W_err,'cov_eval_err':nu_err}
         res['cov_counts'] = np.array(hist_counts)
         res['cov_bins'] = np.array(hist_bins)
         res["D_mean"] = mu.copy()
-        res["D_var"] = cov.copy()
-        
+        #res["D_var"] = cov.copy()
+
     else:
         """
             Subsequent compression 

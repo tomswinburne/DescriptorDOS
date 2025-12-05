@@ -397,11 +397,14 @@ class HessianDisplacer(EinsteinDisplacer):
                             'omega_mean':self.omega_mean,\
                             'alpha_shift':self.alpha_shift,\
                             'flavor':'Hessian'}
-
+        
         if self.rank==0 and remake:
             # f"<ln|w/<w>|> = {log_det:.3g}, "\
             print(f"\n\t\t\tZero Modes = {(~self.stable).sum()}/{3*self.N_0}, "\
                 f"F_H = {F_A:.4g}*kT -{abs(F_B):.4g}kT*ln|kT|\n")
+        
+        assert (~self.stable).sum()<=3,"Too many zero modes! Unstable!"
+            
             
     def __call__(self, worker, isosurface_temperature = 0.1,safe=False):
         """

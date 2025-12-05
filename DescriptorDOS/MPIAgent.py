@@ -62,6 +62,7 @@ class MPIAgent(BasicAgent):
 		self.world = world
 		self.size = self.world.Get_size()
 		self.rank = self.world.Get_rank()
+		
 		procs_per_worker = self.params("procs_per_worker")
 		assert self.size % procs_per_worker == 0
 		self.local_rank = self.rank % procs_per_worker

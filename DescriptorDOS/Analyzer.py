@@ -20,13 +20,7 @@ class DDOSAnalyzer:
     def __init__(self,filename,\
                     volume_per_atom=None,\
                     verbose=False,mass=None):
-        """
-            volume_per_atom
-            
-        """
         
-        assert not (volume_per_atom is None)
-
         self.kB = Boltzmann / eV # eV/K
         self.hbar = hbar / eV * 1e12 # eV ps
         self.eV_AA = eV / (atomic_mass * (1e-10)**2 / (1e-12)**2)
@@ -39,15 +33,20 @@ class DDOSAnalyzer:
         if verbose:
             print(f"""
 
-            DDOS ANALYZER: {filename}
-            {len(self.raw)}
-            {self.raw[0].keys()}
-
+            DDOS ANALYZER: {filename}, {len(self.raw)} Volumes
               """)
         
         # Current DDOSAnalyzer only treats one volume at a time..... 
         self.volumes_per_atom = np.unique([r['V_0']/r['N'] for r in self.raw])
-        self.vol_index = np.abs(volume_per_atom-self.volumes_per_atom).argmin()
+        
+        if volume_per_atom is None:
+            # pick lowest energy
+            if verbose:
+                print("No volume specified; choosing most stable")
+            self.vol_index = np.argmin([r['U_0'] for r in self.raw])
+        else:
+            self.vol_index = np.abs(volume_per_atom-self.volumes_per_atom).argmin()
+
         self.volume_per_atom = self.volumes_per_atom[self.vol_index]
         if verbose:
             print(f""" 
@@ -63,6 +62,7 @@ class DDOSAnalyzer:
         self.flavor = raw_match[0]['flavor'].lower()
         
         self.D_0_all_vols = []
+
         for ss in self.volumes_per_atom:
             for r in self.raw:
                 if np.isclose(r['V_0']/r['N'],ss):
@@ -123,23 +123,8 @@ class DDOSAnalyzer:
         self.E_mean = ordered_array('E_mean')
         self.T_Equipartition = ordered_array('EqiTemperature_mean')
         
-        # Descriptor baseline, covariance and mean
-        if 'mean' in self.raw[0]:
-            self.D_mean_raw = ordered_array('mean')
-            self.D_cov_raw = ordered_array('cov')
-            # shape of (1,Ndesc,Ndesc)
-            #self.D_per_atom_cov_raw = (self.D_cov_raw * self.N)[None,:,:]
-        else:
-            self.D_mean_raw = ordered_array('D_mean')
-            self.D_cov_raw = ordered_array('D_var')
-            # shape of (shells,Ndesc,Ndesc)
-            #if 'DD_mean' in self.raw[0].keys():
-            #    self.D_per_atom_cov_raw = ordered_array('DD_mean')
-                # backwards compatibility
-            #    if self.D_per_atom_cov_raw.ndim==2:
-            #        self.D_per_atom_cov_raw = self.D_per_atom_cov_raw[None,:,:]
-            #else:
-            #    self.D_per_atom_cov_raw = (self.D_cov_raw * self.N)[None,:,:]
+        # Descriptor baseline mean
+        self.D_mean_raw = ordered_array('D_mean')
         
         if verbose:
             print(f"""
@@ -161,6 +146,7 @@ class DDOSAnalyzer:
             ALL DATA EXPRESSED IN BASIS OF ALPHA MODES FOR EACH ALPHA
             => ALL ARRAYS HAVE EXTRA DIMENSION OF SIZE #ALPHA (typically 20-30)
         """ 
+
         self.Variances = ordered_array('cov_eval')
         self.Rotations = ordered_array('cov_evec')
         
@@ -182,21 +168,10 @@ class DDOSAnalyzer:
         # The histogram counts
         self.D_counts = ordered_array('cov_counts')
 
-        self.Cumulants,self.CumulantErrors = self.calculate_cumulants()
-        
-        # OTF Cumulants (Experimental)
-        #self.ModeCumulants = \
-        #    {k:ordered_array(f"D_Cumulants_{k+1}") for k in [1,2,3]}
-        #self.ModeCumulants[0] = self.D_mean.copy() - self.D_zero
-        
-        comp = lambda x,y: [np.abs(x-y).max(),np.abs(x).max()]
-        
-        # Remesh....a
-        #self.D_bins = 0.5 * (self.D_bins[:,:,::2]+self.D_bins[:,:,1::2])
-        #self.D_counts = 0.5 * (self.D_counts[:,:,::2]+self.D_counts[:,:,1::2])
         self.N_desc = self.D_0.size
         
         self.score_poly_order = 4
+        
         self.match_score()
         
         # For comparisons (see below)
@@ -256,235 +231,12 @@ class DDOSAnalyzer:
         
         self.Thetas = np.array([Thetas@R for R in self.Rotations])
         
-    def fit_S_alpha(self,Beta,F,F_error=None,n_repeats=10,U_0=None):
-        if not U_0 is None:
-            self.U_0 = U_0
-        if self.flavor == 'hessian':
-            return 
-        
-        assert Beta.shape==F.shape
-        assert n_repeats>0
-
-        # Feature set for beta- important for derivatives
-        Features = lambda B : np.array([np.log(B)/B,     1.0/B,  1.0/B**2,  1.0/B**3]).T
-        dFeatures = lambda B : np.array([(1.0-np.log(B))/B**2, -1.0/B**2, -2.0/B**3, -3.0/B**4]).T
-        if F_error is None:
-            A = Features(Beta)
-            b = F.copy()
-        else:
-            # resample epistemic noise
-            b = np.random.normal(0.0,1.0,(n_repeats,F.size))*0.01
-            b = (b@np.diag(np.sqrt(F_error))).flatten()+np.repeat(F,n_repeats)
-            A = np.repeat(Features(Beta),n_repeats,axis=0)
-        
-        # Fitting
-        m = BayesianRidge(fit_intercept=False)
-        m.fit(A,b)
-        w = m.coef_.copy()
-        
-        # Remeshing
-        B_A = 1.0/np.linspace(1.0/Beta[-1],1.0/Beta[0],3*Beta.size)
-        F_A = Features(B_A)
-        U_A = Features(B_A) + B_A[:,None]*dFeatures(B_A)
-
-        # entropy and alpha
-        S_A = B_A*((U_A-F_A)@w)
-        a_A = np.log(U_A@w/self.U_0)
-        
-        # Fitting cubic for S_A
-        Features = lambda a:np.array([np.ones_like(a),a,a**2]).T
-        m = BayesianRidge(fit_intercept=False)
-        m.fit(Features(a_A),S_A)
-        self.S_alpha_coef = m.coef_
-        # DDOS_S -= 1.0 * beta  
-        self.S_alpha = lambda a,T=0.0 : Features(a)@self.S_alpha_coef - 1.0/(self.kB*T)
-
-
-    def calculate_cumulants(self,filter_width=1.0):
-        from scipy.integrate import simpson
-        from scipy.ndimage import gaussian_filter1d
-        Cumulants = np.zeros((4,*self.Variances.shape))
-        CumulantErrors = np.zeros((4,*self.Variances.shape))
-        
-        CA = self.D_counts.copy() # (nalpha,ndesc,nbins)
-        NH = self.D_counts.sum(-1) # (nalpha,ndesc)
-        rho = np.array([np.array([\
-                        gaussian_filter1d(c,\
-                            filter_width*np.abs(c[1:]-c[:-1]).mean(0)\
-                        ) 
-                    for c in C]) for C in CA])
-
-        # mean
-        D = self.D_bins.copy() - self.D_zero[:,:,None]
-
-        rho = 1.0*rho / simpson(rho,x=D,axis=-1)[:,:,None]
-        Cumulants[0] = simpson(rho * D,x=D,axis=-1)
-        
-        # variance
-        cD = D.copy() - Cumulants[0][:,:,None]
-        Cumulants[1] = self.N * simpson(rho * cD**2,x=D,axis=-1)
-        
-        # skewness
-        Cumulants[2] = self.N**2 * simpson(rho * cD**3,x=D,axis=-1)
-        
-        # kurtosis / 4th cumulant
-        Cumulants[3] = simpson(rho * cD**4,x=D,axis=-1)
-        Cumulants[3] -= 3.0 * ( simpson(rho * cD**2,x=D,axis=-1) )**2
-        Cumulants[3] *= self.N**3
-
-        # Errors
-        CumulantErrors[0] = np.sqrt(Cumulants[1])/np.sqrt(NH)
-        CumulantErrors[1] = Cumulants[1]/np.sqrt(NH) * np.sqrt(2.0)
-        CumulantErrors[2] = Cumulants[1]*np.sqrt(Cumulants[1])/np.sqrt(NH) * np.sqrt(6.0)
-        CumulantErrors[3] = Cumulants[1]**2/np.sqrt(NH) * np.sqrt(24.0)
-        
-
-
-        
-
-        return Cumulants.copy(),CumulantErrors.copy()
     
     def cohesive_energy(self,Thetas=None):
         if Thetas is None:
             return self.Thetas_raw@self.D_0
         else:
             return Thetas@self.D_0
-        
-    def cumulant_free_energy(self,Thetas=None,T=1000,order=0,fourth=False,return_D=False,ext_factor=1.0):
-        """
-            This function does the full prediction for each Theta
-
-            order: polynomial order for interpolation. If order==0, we spline. 
-
-            first, find each max at fixed alpha, then maximise wrt alpha
-        """
-        assert order>=0
-        # Thetas: unrotated coefficients
-        # ThetasAlpha: rotated coefficients
-        if not Thetas is None:
-            ThetasAlpha = np.array([Thetas@R for R in self.Rotations])
-        else:
-            ThetasAlpha = self.Thetas.copy() # poor notation here!
-            Thetas = self.Thetas_raw.copy()
-        
-        start_time = datetime.now()
-        
-        # Reference free energy as function of alpha
-        # We isolate S_0(alpha)
-        assert not self.S_alpha is None
-
-        lnZ_0 = self.S_alpha(self.alphas,T)
-        
-        lnZ_alpha_all = []
-        for C in [self.Cumulants,\
-                self.Cumulants+self.CumulantErrors/2.0,\
-                self.Cumulants-self.CumulantErrors/2.0]:
-            
-            lnZ_alpha = np.outer(lnZ_0,np.ones(Thetas.shape[0]))
-            betaT = 1.0/self.kB/T * ThetasAlpha # (nalpha,nmodels,ndesc)
-            lnZ_alpha -= np.einsum('ijk,ik->ij',betaT,C[0])
-            lnZ_alpha += np.einsum('ijk,ik->ij',betaT**2,C[1])/2.0
-            if fourth:
-                lnZ_alpha -= np.einsum('ijk,ik->ij',betaT**3,C[2])/6.0
-                lnZ_alpha += np.einsum('ijk,ik->ij',betaT**4,C[3])/24.
-            lnZ_alpha_all += [lnZ_alpha]
-        
-        lnZ_alpha = np.array(lnZ_alpha_all)    
-        
-        # alpha-dependent free energy - note correction to be *per-mode*
-        F_alpha = (-lnZ_alpha[0]*self.kB*T)*self.finite_size_correction
-        F_alpha_u = (-lnZ_alpha[1]*self.kB*T)*self.finite_size_correction
-        F_alpha_l = (-lnZ_alpha[2]*self.kB*T)*self.finite_size_correction
-        
-        dF_alpha = np.gradient(F_alpha,self.alphas,axis=0)
-        ddF_alpha = np.gradient(dF_alpha,self.alphas,axis=0)
-        
-        F = F_alpha.min(0)
-        eF = np.abs(F_alpha_u.min(0)-F)+np.abs(F_alpha_l.min(0)-F)
-
-        ialpha_min = F_alpha.argmin(0)
-        alpha_star = self.alphas[ialpha_min]
-        
-        unsolved_models = F_alpha.argmin(0)==F_alpha.shape[0]-1
-        unsolved_models += F_alpha.argmin(0)==0
-        if order==0:
-            end_time = datetime.now()
-            elapsed = (end_time - start_time).total_seconds()
-        
-            res = {\
-                'F':F,\
-                'errorF':eF,\
-                'alpha_star':alpha_star,\
-                'unsolved_models':unsolved_models,\
-                'F_alpha':F_alpha.copy(),\
-                'alphas' : self.alphas,
-                'elapsed' : elapsed}
-            if return_D:
-                res['D'] = self.D_mean_raw[ialpha_min].copy()
-            return res
-
-
-        # fit a polynomial... 
-        poly_feat_0 = lambda a:np.array([a**n for n in range(order+1)]).T
-        poly_alpha_0 = poly_feat_0(self.alphas) # nalpha,ncoeffs
-        
-        coefs = []
-        for i in range(F_alpha.shape[1]):
-            convex = ddF_alpha[:,i]>=0.0
-            #convex[convex.argmin()-1:]=False
-            #convex += True
-            coefs +=[\
-                np.linalg.lstsq(poly_alpha_0[convex],F_alpha[convex,i])[0]]
-        
-        coefs = np.array(coefs)
-        
-        dense_alphas = np.linspace( self.alphas[0]-np.log(ext_factor),\
-                                    self.alphas[-1]+np.log(ext_factor),\
-                                    10*self.alphas.size)
-        
-        dense_F_alpha = poly_feat_0(dense_alphas)@coefs.T
-        
-        
-        ia = dense_F_alpha.argmin(0)
-        alpha_star = dense_alphas[ia]
-
-        alpha_lower_index = np.argmin(np.abs(self.alphas[:,None] - alpha_star[None,:]),axis=0)
-        if Thetas.shape[0]==1:
-            alpha_lower_index = alpha_lower_index.reshape((-1,))
-        
-        alpha_upper_index = np.where(alpha_lower_index<self.alphas.size-1,alpha_lower_index + 1,alpha_lower_index)
-        diff_alpha = alpha_star - self.alphas[alpha_lower_index]
-        diff_alpha /= np.where(alpha_lower_index<self.alphas.size-1,self.alphas[alpha_upper_index] - self.alphas[alpha_lower_index],1.0)
-        
-        if return_D:
-            dense_D = self.D_mean_raw[alpha_lower_index].copy()
-            dense_D += diff_alpha * (self.D_mean_raw[alpha_upper_index]-\
-                                     self.D_mean_raw[alpha_lower_index])
-        else:
-            dense_D = None
-        
-        dense_F = dense_F_alpha[ia,np.arange(ia.size)]
-        
-        unsolved_models_dense = ia==dense_alphas.size-1
-        unsolved_models_dense += ia==0
-        
-        end_time = datetime.now()
-        elapsed = (end_time - start_time).total_seconds()
-        
-        return {\
-                'F':dense_F,\
-                'errorF':eF,\
-                'F_raw' : F,\
-                'alpha_star':alpha_star,\
-                'alphas_raw' : self.alphas,
-                'unsolved_models_raw':unsolved_models,\
-                'F_alpha_raw':F_alpha.copy(),\
-                'D_raw' : self.D_mean_raw[ialpha_min].copy(),\
-                'elapsed' : elapsed,\
-                'D':dense_D,\
-                'alphas' : dense_alphas,
-                'F_alpha':dense_F_alpha.copy(),
-                'unsolved_models':unsolved_models_dense}
     
     def poly_features(self,x,type='monomial',order=4,der=0):
         assert type.lower() in ['monomial','chebyshev','hermite']
@@ -589,7 +341,6 @@ class DDOSAnalyzer:
         #self.Su -= self.Su.max(-1)[:,:,None]
         self.Sl = S-Se
         #self.Sl -= self.Sl.max(-1)[:,:,None]
-    
     
     def score_free_energy(self,Temperature,\
                         Thetas=None,\

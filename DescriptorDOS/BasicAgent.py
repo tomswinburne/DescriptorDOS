@@ -254,7 +254,8 @@ class BasicAgent:
 							CompressedData=old_D_data,
 							bins = self.params("histogram_bins",100),
 							bootstrap_ensemble_size = self.params("bootstrap_ensemble",10),
-							threshold_percentile = self.params("histogram_percentile",1.0))
+							threshold_percentile = self.params("histogram_percentile",1.0),
+							reconstruction_error = self.params("reconstruction_error",1e-4))
 	
 	def close(self):
 		self.lammps_worker.close()

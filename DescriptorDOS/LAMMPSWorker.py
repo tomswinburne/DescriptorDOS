@@ -1,6 +1,7 @@
 
 from .BaseWorker import BaseWorker
 from .Displacers import Displacers
+import scipy.linalg as spla
 import numpy as np
 import importlib.util
 import os
@@ -389,6 +390,8 @@ class LAMMPSWorker(BaseWorker):
 		return v.flatten()
 	
 	def neighbor_shells(self, shells=None):
+		if not self.compute_covar:
+			return None, np.ones(1)
 		if shells is None:
 			shells = self.params("neighbor_shells", 14)
 		"""Calculate displacement from initial positions"""

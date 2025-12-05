@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "DescriptorDOS"
-version = "0.1.0"
+version = "0.1.1"
 description = "Score-matching the descriptor density of states for model agnostic sampling"
 authors = [
     {name = "Thomas D Swinburne", email = "thomas.swinburne@cnrs.fr"}
@@ -18,7 +18,8 @@ dependencies = [
     "mpi4py>=3.1",
     "matplotlib>=3.4",
     "pyyaml>=6.0.2",
-    "lammps>=2024.8.29.0.0"
+    "lammps>=2024.8.29.0.0",
+    "scipy>1.0.0"
 ]
 
 [project.urls]

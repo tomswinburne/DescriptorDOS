@@ -224,7 +224,8 @@ class DDOSManager:
 				# Compress descriptor data, using seen_samples
 				new_calls = uncompressed_samples['D'].shape[0]
 				old_calls = seen_samples['calls'] if seen_samples is not None else 0
-				print(f"\t\t\t\tAdding {new_calls} results: {old_calls}",end="")
+				
+				print(f" \t\t\t\tAdding {new_calls} results:")
 				
 				AuxillaryField = None 
 				if self.params("isosurface","Hessian") == 'Kinetic':
@@ -235,7 +236,8 @@ class DDOSManager:
 										AuxillaryField=AuxillaryField,
 										bins = self.params("histogram_bins",100),
 										bootstrap_ensemble_size= self.params("bootstrap_ensemble",10),
-										threshold_percentile = self.params("histogram_percentile",5.0))
+										threshold_percentile = self.params("histogram_percentile",5.0),
+										reconstruction_error = self.params("reconstruction_error",1e-4))
 				
 				compressed_samples['calls'] = new_calls
 
@@ -259,7 +261,8 @@ class DDOSManager:
 								compressed_samples[f'{k}_{mv}'] = compressed_samples[f'{k}_{mv}']*new_w \
 													+ seen_samples[f'{k}_{mv}']*old_w
 					compressed_samples['calls'] += old_calls
-				print(f" -> {compressed_samples['calls']}")
+				
+				print(f"\t\t\t\t\t Added! {old_calls} -> {compressed_samples['calls']}")
 				
 				# Update results with new averages
 				compressed_samples['IsoSurface'] = uncompressed_samples['IsoSurface'].mean()
